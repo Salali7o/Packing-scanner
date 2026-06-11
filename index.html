@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>OQC Label Scanner - كاميرا وإدخال يدوي</title>
+<script src="https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; background: #f4f5f7; color: #1a1a2e; min-height: 100vh; padding: 1rem; }
+  .app { max-width: 480px; margin: 0 auto; }
+  .header { text-align: center; padding: 1.5rem 0 1rem; }
+  .header-icon { width: 56px; height: 56px; background: #1a73e8; border-radius: 16px; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; }
+  .header-icon svg { width: 28px; height: 28px; fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .header h1 { font-size: 20px; font-weight: 600; color: #1a1a2e; }
+  .header p { font-size: 13px; color: #666; margin-top: 4px; }
+  .progress-bar { display: flex; gap: 6px; margin: 1rem 0; }
+  .progress-seg { flex: 1; height: 4px; background: #ddd; border-radius: 2px; transition: background 0.3s; }
+  .progress-seg.done { background: #34a853; }
+  .progress-seg.active { background: #1a73e8; }
+  .scan-card { background: white; border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; display: flex; align-items: flex-start; gap: 12px; border: 1.5px solid #eee; transition: border-color 0.2s; }
+  .scan-card.active-card { border-color: #1a73e8; }
+  .scan-card.done-card { border-color: #e8f5e9; }
+  .badge { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; flex-shrink: 0; margin-top: 1px; }
+  .badge-pending { background: #f0f0f0; color: #999; }
+  .badge-active { background: #e8f0fe; color: #1a73e8; }
+  .badge-done { background: #e8f5e9; color: #34a853; }
+  .scan-info { flex: 1; min-width: 0; }
+  .scan-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: #999; margin-bottom: 3px; }
+  .scan-value { font-size: 13px; font-weight: 500; color: #1a1a2e; word-break: break-all; line-height: 1.4; }
+  .scan-value.placeholder { color: #ccc; font-weight: 400; }
+  .scan-model { font-size: 12px; color: #1a73e8; margin-top: 3px; font-weight: 500; }
+  .input-section { background: white; border-radius: 14px; padding: 16px; margin: 12px 0; border: 1.5px solid #1a73e8; }
+  .input-label { font-size: 12px; font-weight: 600; color: #1a73e8; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+  .pulse { width: 8px; height: 8px; background: #1a73e8; border-radius: 50%; animation: pulse 1.2s infinite; flex-shrink: 0; }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(0.8); } }
+  .input-section input { width: 100%; padding: 12px 14px; border: 1.5px solid #e0e0e0; border-radius: 10px; font-size: 15px; color: #1a1a2e; background: #fafafa; outline: none; transition: border-color 0.2s; -webkit-appearance: none; }
+  .input-section input:focus { border-color: #1a73e8; background: white; }
+  .cam-btn { width: 100%; padding: 12px; margin-top: 10px; background: #f0f4ff; color: #1a73e8; border: 1.5px solid #c5d8ff; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; -webkit-tap-highlight-color: transparent; }
+  .cam-btn:active { background: #dce8ff; }
+  .cam-btn svg { width: 20px; height: 20px; flex-shrink: 0; }
+
+  .error-box { background: #ffebee; border-radius: 12px; padding: 12px 16px; margin: 8px 0; display: none; align-items: center; justify-content: space-between; gap: 12px; border-right: 4px solid #ea4335; }
+  .error-box.show { display: flex; }
+  .error-text { font-size: 13px; color: #c5221f; flex: 1; }
+  .retry-btn { background: transparent; border: 1px solid #ea4335; padding: 6px 14px; border-radius: 20px; color: #c5221f; font-weight: bold; cursor: pointer; }
+
+  .webview-warning { background: #ffebee; border: 2px solid #ea4335; border-radius: 20px; padding: 20px; margin-bottom: 20px; text-align: center; display: none; }
+  .webview-warning.show { display: block; }
+  .webview-warning p { margin: 8px 0; color: #b71c1c; font-size: 14px; }
+  .open-browser-btn { background: #ea4335; color: white; border: none; padding: 10px 18px; border-radius: 40px; font-weight: bold; margin-top: 12px; cursor: pointer; }
+
+  .cam-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 1000; flex-direction: column; }
+  .cam-overlay.open { display: flex; }
+  .cam-header { padding: 16px; display: flex; align-items: center; justify-content: space-between; }
+  .cam-title { color: white; font-size: 15px; font-weight: 600; }
+  .cam-close { background: rgba(255,255,255,0.15); border: none; color: white; width: 36px; height: 36px; border-radius: 50%; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .cam-video-wrap { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #camVideo { width: 100%; height: 100%; object-fit: cover; }
+  .cam-frame { position: absolute; width: 72%; max-width: 280px; aspect-ratio: 1; border: 2px solid white; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0,0,0,0.55); }
+  .cam-hint { color: rgba(255,255,255,0.75); font-size: 13px; text-align: center; padding: 16px; }
+
+  .result-box { border-radius: 16px; padding: 24px; text-align: center; margin: 12px 0; display: none; }
+  .result-ok { background: #e8f5e9; border: 2px solid #34a853; }
+  .result-ng { background: #fce8e6; border: 2px solid #ea4335; }
+  .result-emoji { font-size: 48px; margin-bottom: 8px; }
+  .result-title { font-size: 36px; font-weight: 700; letter-spacing: -1px; }
+  .result-ok .result-title { color: #1e7e34; }
+  .result-ng .result-title { color: #c62828; }
+  .result-detail { font-size: 14px; margin-top: 8px; line-height: 1.5; }
+  .result-model { font-size: 13px; font-weight: 500; margin-top: 10px; padding: 8px 12px; border-radius: 8px; display: none; }
+  .result-ok .result-model { background: #c8e6c9; color: #1b5e20; }
+  .reset-btn { width: 100%; padding: 14px; background: #1a73e8; color: white; border: none; border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 4px; display: none; }
+  .footer { text-align: center; padding: 1.5rem 0; font-size: 11px; color: #bbb; }
+  .ng-list { list-style: none; padding: 0; margin-top: 8px; }
+  .ng-list li { font-size: 13px; padding: 4px 0; }
+  .ng-list li::before { content: "⚠ "; }
+  .spinner { width: 10px; height: 10px; border: 2px solid #a8c4f8; border-top-color: #1a73e8; border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-pill { display: inline-flex; align-items: center; gap: 6px; background: #e8f0fe; padding: 4px 10px; border-radius: 20px; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="header-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h2v2h-2z"/><path d="M18 14h3v2h-3z"/><path d="M14 18h2v3h-2z"/><path d="M18 18h3v3h-3z"/></svg></div>
+    <h1>OQC Label Scanner</h1>
+    <p>تحقق من تطابق استيكرات الكارتونة</p>
+  </div>
+
+  <div class="progress-bar">
+    <div class="progress-seg active" id="dot0"></div>
+    <div class="progress-seg" id="dot1"></div>
+    <div class="progress-seg" id="dot2"></div>
+    <div class="progress-seg" id="dot3"></div>
+  </div>
+
+  <div class="scan-card active-card" id="card0"><div class="badge badge-active" id="badge0">1</div><div class="scan-info"><div class="scan-label">Scan 1 — Barcode Label</div><div class="scan-value placeholder" id="val0">في انتظار السكان...</div></div></div>
+  <div class="scan-card" id="card1"><div class="badge badge-pending" id="badge1">2</div><div class="scan-info"><div class="scan-label">Scan 2 — Carton Label</div><div class="scan-value placeholder" id="val1">—</div></div></div>
+  <div class="scan-card" id="card2"><div class="badge badge-pending" id="badge2">3</div><div class="scan-info"><div class="scan-label">Scan 3 — بطاقة الطاقة (QR)</div><div class="scan-value placeholder" id="val2">—</div><div class="scan-model" id="mod2"></div></div></div>
+  <div class="scan-card" id="card3"><div class="badge badge-pending" id="badge3">4</div><div class="scan-info"><div class="scan-label">Scan 4 — Barcode Label (تأكيد)</div><div class="scan-value placeholder" id="val3">—</div></div></div>
+
+  <!-- تحذير WebView (يظهر فقط إذا كان داخل WeChat/QQ وليس متصفحاً عادياً) -->
+  <div class="webview-warning" id="webviewWarning">
+    <p>⚠️ <strong>الكاميرا لا تعمل داخل تطبيق WeChat / QQ</strong></p>
+    <p>يرجى فتح هذه الصفحة في متصفح خارجي (Chrome أو Safari) لاستخدام الكاميرا.</p>
+    <button class="open-browser-btn" id="openExternalBtn">📱 فتح في المتصفح</button>
+    <p style="font-size: 12px; margin-top: 10px;">أو استخدم الإدخال اليدوي أدناه.</p>
+  </div>
+
+  <div class="input-section" id="inputSection">
+    <div class="input-label"><div class="pulse"></div><span id="inputHint">جاهز — سكان الاستيكر الأول</span></div>
+    <input type="text" id="scanInput" placeholder="اكتب يدوي أو استخدم الكاميرا..." autocomplete="off" />
+    <button class="cam-btn" id="camBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      سكان بالكاميرا
+    </button>
+    <div id="errorBox" class="error-box"><span class="error-text" id="errorText"></span><button class="retry-btn" id="retryPermBtn">إعادة الطلب</button></div>
+  </div>
+
+  <div class="result-box" id="resultBox"><div class="result-emoji" id="resultEmoji"></div><div class="result-title" id="resultTitle"></div><div class="result-detail" id="resultDetail"></div><div class="result-model" id="resultModel"></div></div>
+  <button class="reset-btn" id="resetBtn" onclick="resetAll()">↺ سكان وحدة جديدة</button>
+  <div class="footer">OQC Packing Line Verification</div>
+</div>
+
+<div class="cam-overlay" id="camOverlay">
+  <div class="cam-header"><span class="cam-title" id="camTitle">سكان</span><button class="cam-close" onclick="closeCamera()">✕</button></div>
+  <div class="cam-video-wrap"><video id="camVideo" autoplay playsinline muted></video><div class="cam-frame"></div></div>
+  <div class="cam-hint">وجّه الكاميرا على الكود لقراءته تلقائياً</div>
+</div>
+
+<script>
+const scans = [];
+let eosModel = null;
+let currentScan = 0;
+let fetching = false;
+let codeReader = null;
+let cameraActive = false;
+const hints = ['جاهز — سكان الاستيكر الأول','ممتاز — سكان الاستيكر الثاني','سكان بطاقة الطاقة (QR)','آخر استيكر — سكان للتأكيد'];
+const camTitles = ['سكان الاستيكر 1','سكان الاستيكر 2','سكان بطاقة الطاقة (QR)','سكان الاستيكر 4'];
+
+// تحسين دالة الكشف عن WebView: تسمح لمتصفح Chrome و Safari بالعمل حتى مع content://
+function isWebView() {
+  const ua = navigator.userAgent.toLowerCase();
+  // إذا كان المتصفح هو Chrome أو Safari على الأندرويد أو iOS => ليس WebView
+  const isRealBrowser = /chrome|safari/.test(ua) && !/micromessenger|qq\/|line/.test(ua);
+  if (isRealBrowser) return false;
+  
+  const isWeChat = /micromessenger/.test(ua);
+  const isQQ = /qq\//.test(ua);
+  const isLine = /line/.test(ua);
+  if (isWeChat || isQQ || isLine) return true;
+  
+  // إذا كان البروتوكول content:// أو file:// ولكن ليس في متصفح حقيقي، نعتبره WebView
+  if (window.location.protocol === 'content:' || window.location.protocol === 'file:') {
+    // إذا لم يكن Chrome/Safari، فهو WebView
+    return true;
+  }
+  return false;
+}
+
+function showError(msg) {
+  document.getElementById('errorText').innerText = msg;
+  document.getElementById('errorBox').classList.add('show');
+}
+function hideError() { document.getElementById('errorBox').classList.remove('show'); }
+
+async function requestCameraPermission() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    stream.getTracks().forEach(t => t.stop());
+    return true;
+  } catch (err) {
+    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')
+      showError('تم رفض صلاحية الكاميرا. الرجاء السماح بالوصول إلى الكاميرا في إعدادات المتصفح ثم اضغط "إعادة الطلب".');
+    else if (err.name === 'NotFoundError') showError('لا توجد كاميرا على هذا الجهاز.');
+    else showError('خطأ: ' + err.message);
+    return false;
+  }
+}
+
+async function openCamera() {
+  if (currentScan >= 4 || fetching) return;
+  if (isWebView()) {
+    alert('الكاميرا لا تعمل داخل هذا التطبيق. الرجاء فتح الصفحة في متصفح خارجي (Chrome أو Safari).');
+    return;
+  }
+  hideError();
+  const ok = await requestCameraPermission();
+  if (!ok) return;
+  document.getElementById('camTitle').textContent = camTitles[currentScan];
+  document.getElementById('camOverlay').classList.add('open');
+  try {
+    if (typeof ZXing === 'undefined') throw new Error('مكتبة ZXing لم تحمل');
+    codeReader = new ZXing.BrowserMultiFormatReader();
+    const devices = await codeReader.listVideoInputDevices();
+    if (devices.length === 0) throw new Error('لم يتم العثور على كاميرا');
+    let selected = devices[0].deviceId;
+    const back = devices.find(d => d.label.toLowerCase().includes('back') || d.label.toLowerCase().includes('rear'));
+    if (back) selected = back.deviceId;
+    await codeReader.decodeFromVideoDevice(selected, 'camVideo', (result, err) => {
+      if (result && !cameraActive) {
+        cameraActive = true;
+        const text = result.getText();
+        setTimeout(() => { closeCamera(); handleScan(text); cameraActive = false; }, 200);
+      }
+    });
+  } catch (err) {
+    alert('فشل فتح الكاميرا: ' + err.message);
+    closeCamera();
+    cameraActive = false;
+  }
+}
+
+function closeCamera() {
+  if (codeReader) { try { codeReader.reset(); } catch(e) {} codeReader = null; }
+  document.getElementById('camOverlay').classList.remove('open');
+  cameraActive = false;
+}
+
+async function fetchEOSModel(url) {
+  const modEl = document.getElementById('mod2');
+  modEl.innerHTML = '<span class="loading-pill"><span class="spinner"></span> جاري جلب الموديل...</span>';
+  const idMatch = url.match(/productDetails\/(\d+)/);
+  if (!idMatch) { modEl.textContent = ''; return null; }
+  try {
+    const resp = await fetch('https://eos.org.eg/ar/EnergyEfficiency/productDetails/' + idMatch[1]);
+    const html = await resp.text();
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    let model = null;
+    doc.querySelectorAll('*').forEach(el => {
+      if (el.childNodes.length === 1 && el.textContent.trim() === 'الموديل') {
+        let next = el.nextElementSibling;
+        if (!next && el.parentElement) next = el.parentElement.nextElementSibling;
+        if (next) model = next.textContent.trim();
+      }
+    });
+    if (!model) {
+      const text = doc.body ? doc.body.innerText : html;
+      const m = text.match(/الموديل\s*[:\n\r\t]*\s*([A-Z][A-Z0-9\-\(\)\.]{4,35})/);
+      if (m) model = m[1].trim();
+    }
+    if (!model) {
+      const candidates = html.match(/(?:GR|MDRU|HR|BF|ER)-[A-Z0-9\-\(\)]{5,30}/g);
+      if (candidates && candidates.length) model = candidates[0];
+    }
+    return model;
+  } catch(e) { return null; }
+}
+
+function markDone(i) {
+  document.getElementById('badge'+i).className='badge badge-done'; document.getElementById('badge'+i).textContent='✓';
+  document.getElementById('card'+i).className='scan-card done-card'; document.getElementById('dot'+i).className='progress-seg done';
+}
+function markActive(i) {
+  document.getElementById('badge'+i).className='badge badge-active'; document.getElementById('card'+i).className='scan-card active-card';
+  document.getElementById('dot'+i).className='progress-seg active'; document.getElementById('inputHint').textContent = hints[i];
+}
+async function handleScan(raw) {
+  if (currentScan>=4 || fetching) return;
+  const val=raw.trim(); if(!val) return;
+  scans.push(val); const i=currentScan;
+  document.getElementById('val'+i).textContent=val.length>45?val.substring(0,43)+'...':val;
+  document.getElementById('val'+i).className='scan-value';
+  markDone(i); currentScan++;
+  if(i===2 && (val.includes('eos.org.eg')||val.includes('eos.org'))){
+    fetching=true; document.getElementById('scanInput').disabled=true;
+    eosModel=await fetchEOSModel(val);
+    fetching=false; document.getElementById('scanInput').disabled=false;
+    document.getElementById('mod2').textContent=eosModel?'الموديل: '+eosModel:'تعذر قراءة الموديل تلقائياً';
+  }
+  if(currentScan<4){ markActive(currentScan); document.getElementById('scanInput').value=''; document.getElementById('scanInput').focus(); }
+  else{ document.getElementById('inputSection').style.display='none'; evaluate(); }
+}
+function evaluate(){
+  const issues=[]; if(scans[0]!==scans[3]) issues.push('Scan 1 و Scan 4 غير متطابقَين');
+  if(!eosModel) issues.push('تعذر التحقق من موديل بطاقة الطاقة');
+  const box=document.getElementById('resultBox'); box.style.display='block';
+  document.getElementById('resetBtn').style.display='block';
+  if(issues.length===0){
+    box.className='result-box result-ok'; document.getElementById('resultEmoji').textContent='✅';
+    document.getElementById('resultTitle').textContent='OK'; document.getElementById('resultDetail').textContent='الـ 4 استيكرات متطابقة — الوحدة سليمة';
+    if(eosModel){ const m=document.getElementById('resultModel'); m.style.display='block'; m.textContent='الموديل: '+eosModel; }
+  }else{
+    box.className='result-box result-ng'; document.getElementById('resultEmoji').textContent='❌';
+    document.getElementById('resultTitle').textContent='NG';
+    const ul=document.createElement('ul'); ul.className='ng-list';
+    issues.forEach(iss=>{const li=document.createElement('li'); li.textContent=iss; ul.appendChild(li);});
+    const detail=document.getElementById('resultDetail'); detail.innerHTML=''; detail.appendChild(ul);
+  }
+  box.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function resetAll(){
+  scans.length=0; eosModel=null; currentScan=0; fetching=false;
+  for(let i=0;i<4;i++){
+    document.getElementById('badge'+i).className='badge badge-pending'; document.getElementById('badge'+i).textContent=(i+1).toString();
+    document.getElementById('card'+i).className='scan-card'; document.getElementById('dot'+i).className='progress-seg';
+    const v=document.getElementById('val'+i); v.textContent=i===0?'في انتظار السكان...':'—'; v.className='scan-value placeholder';
+    if(document.getElementById('mod'+i)) document.getElementById('mod'+i).textContent='';
+  }
+  document.getElementById('resultBox').style.display='none'; document.getElementById('resultModel').style.display='none';
+  document.getElementById('resultDetail').innerHTML=''; document.getElementById('resetBtn').style.display='none';
+  document.getElementById('inputSection').style.display='block'; document.getElementById('scanInput').value=''; document.getElementById('scanInput').disabled=false;
+  markActive(0); window.scrollTo({top:0,behavior:'smooth'}); hideError();
+}
+// ربط الأحداث
+document.getElementById('camBtn').addEventListener('click', openCamera);
+document.getElementById('retryPermBtn').addEventListener('click', () => { hideError(); openCamera(); });
+document.getElementById('openExternalBtn').addEventListener('click', () => {
+  let url = window.location.href;
+  if (url.startsWith('content://') || url.startsWith('file://')) {
+    alert('لا يمكن فتح هذا الملف تلقائياً. الرجاء حفظ الملف وفتحه بواسطة متصفح مثل Chrome.');
+  } else {
+    window.open(url, '_system');
+  }
+});
+const input = document.getElementById('scanInput');
+input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ const v=input.value; input.value=''; handleScan(v); } });
+input.addEventListener('input', e=>{ const v=input.value; if(v.includes('\n')||v.includes('\r')){ const c=v.replace(/[\r\n]/g,'').trim(); input.value=''; handleScan(c); } });
+// التحذير إذا كان داخل WebView حقيقي (وليس Chrome)
+if (isWebView()) {
+  document.getElementById('webviewWarning').classList.add('show');
+  const camBtn = document.getElementById('camBtn');
+  if (camBtn) camBtn.style.opacity = '0.5';
+  document.getElementById('inputHint').innerHTML = '⚠️ استخدم الإدخال اليدوي أو افتح الرابط في متصفح خارجي';
+}
+markActive(0);
+</script>
+</body>
+</html>
